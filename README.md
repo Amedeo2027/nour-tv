@@ -23,7 +23,7 @@ The app is a plain HTML/CSS/JavaScript Tizen web app. Package `app/` as a signed
 
 ## Trial and activation
 
-Nour TV includes a 30-day free trial. After the trial, the app requires an activation code, which is verified against the developer's activation server. The app provides no channels, subscriptions, or content.
+Nour TV includes a 30-day free trial. After the trial, the app requires an activation code, which is verified against the developer's activation server. The app provides no channels, subscriptions, or content. Activation is paid, with introductory pricing for the first 1000 subscribers: 2.50/year or 4.99 lifetime, per TV.
 
 ## Privacy
 
