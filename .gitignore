@@ -1,0 +1,6 @@
+*.wgt
+*.p12
+author-signature.xml
+*.key
+*.pem
+.env
