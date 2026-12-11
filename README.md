@@ -15,7 +15,11 @@ Nour TV is a Samsung Tizen IPTV player for playlists that the user adds themselv
 
 ## Install
 
-Install the `.wgt` from the latest GitHub Release with Apps2Samsung or another Samsung Tizen installer.
+Install the `.wgt` from the latest GitHub Release with Apps2Samsung or another Samsung Tizen installer. Developer Mode must be enabled on the TV for sideloading.
+
+## Build
+
+The app is a plain HTML/CSS/JavaScript Tizen web app. Package `app/` as a signed `.wgt` with Tizen Studio or the Apps2Samsung builder.
 
 ## Trial and activation
 
@@ -25,6 +29,6 @@ Nour TV includes a 30-day free trial. After the trial, the app requires an activ
 
 To manage the trial and activation, the app sends the TV's device identifier to the developer's activation server, where it is stored only as a hash. The app also counts each installation once with an anonymous counter increment; no device identifier is sent to the counter.
 
-## Disclaimer
+## License
 
-Nour TV is not affiliated with Samsung, Apps2Samsung, or any playlist provider. Users are responsible for the playlists they add and must have the right to use them.
+MIT
