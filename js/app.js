@@ -1,5 +1,5 @@
 'use strict';
-var APP_VERSION='1.13.2';
+var APP_VERSION='1.13.11';
 /* Nour TV - original IPTV player for Samsung Tizen and browsers. */
 var $=function(id){return document.getElementById(id)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
