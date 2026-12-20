@@ -1,5 +1,5 @@
 'use strict';
-var APP_VERSION='1.13.11';
+var APP_VERSION='1.13.14';
 /* Nour TV - original IPTV player for Samsung Tizen and browsers. */
 var $=function(id){return document.getElementById(id)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -516,14 +516,15 @@ function bindCards(){Array.prototype.forEach.call(document.querySelectorAll('[da
 function render(){
   renderNav();var m=$('main');
   if(screen==='qr'){
-    var qrUrl='https://bold-dog-47.litepage.site/'+(qrMode==='server'?'':'?mode='+qrMode);var pairCode=qrCode;var pairShown=pairCode.replace(/(.{4})(.{4})(.{4})/,'$1-$2-$3');
+    var pairCode=qrCode;var pairShown=pairCode.replace(/(.{4})(.{4})(.{4})/,'$1-$2-$3');var qrUrl='https://amedeo2027.github.io/nour-tv-phone/?code='+encodeURIComponent(pairShown)+(qrMode==='server'?'':'&mode='+qrMode);
     var qrTitle=qrMode==='backup'?'نسخة احتياطية على الهاتف':qrMode==='restore'?'استعادة نسخة احتياطية':'إضافة سيرفر من الهاتف';
     var qrBody=qrMode==='backup'?'<ol><li>امسح الكود بكاميرا الهاتف</li><li>نزّل ملف النسخة الاحتياطية واحفظه في مكان خاص</li></ol><p>النسخة فيها بيانات السيرفرات، ما تشاركش الكود أو الملف مع حد.</p>':
       qrMode==='restore'?'<ol><li>امسح الكود بكاميرا الهاتف</li><li>اختار ملف النسخة الاحتياطية أو الصق نصها</li><li>دوس إرسال الاستعادة إلى التلفزيون</li></ol>':
       '<ol><li>امسح الكود بكاميرا الهاتف</li><li>املأ خانات السيرفر واسم المستخدم وكلمة المرور</li></ol><p>أو الصق رابط M3U كامل في خانة السيرفر وسيب الباقي فاضي.</p><p>وبعدين دوس «إرسال إلى التلفزيون»، والتلفزيون هيضيف السيرفر لوحده.</p>';
-    m.innerHTML='<div class="qrLayout"><div class="qrCard"><img class="qrImg" src="img/qr-'+(qrMode==='backup'?'backup':qrMode==='restore'?'restore':'server')+'.png" alt="QR"></div>'+
+    m.innerHTML='<div class="qrLayout"><div class="qrCard"><div id="qrCanvasBox"></div></div>'+
     '<div class="qrText"><h1>'+qrTitle+'</h1>'+qrBody+
-    '<p class="small" id="qrStatus">في انتظار الهاتف...</p><p class="small">اكتب كود الربط ده في الهاتف:</p><h1>'+esc(pairShown)+'</h1></div></div>';
+    '<p class="small" id="qrStatus">في انتظار الهاتف...</p><p class="small">امسح الـQR وهيتعبّى الكود لوحده. الكود ده بديل بس لو فتحت الصفحة يدويًا:</p><h1>'+esc(pairShown)+'</h1></div></div>';
+    try{var q=qrcode(0,'M');q.addData(qrUrl);q.make();var n=q.getModuleCount(),cell=Math.floor(448/n),size=n*cell;$('qrCanvasBox').innerHTML='<canvas class="qrImg" width="'+size+'" height="'+size+'"></canvas>';var ctx=$('qrCanvasBox').firstChild.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,size,size);ctx.fillStyle='#000000';for(var r=0;r<n;r++)for(var c=0;c<n;c++)if(q.isDark(r,c))ctx.fillRect(c*cell,r*cell,cell,cell)}catch(e){$('qrCanvasBox').innerHTML='<img class="qrImg" src="img/qr-'+(qrMode==='backup'?'backup':qrMode==='restore'?'restore':'server')+'.png" alt="QR">'}
     return;
   }
   if(!playlist()&&screen!=='settings'){m.innerHTML='<div class="welcome"><div class="welcomeIcon">▶</div><h1>أهلًا بيك</h1><p>ضيف سيرفر من الإعدادات عشان تبدأ المشاهدة.</p><button id="openSettingsBtn" class="'+(focusZone!=='sidebar'?'btnFocus':'')+'" >فتح الإعدادات</button><div class="welcomeHint">اضغط ENTER أو الزر الأزرق D</div></div>';var b=$('openSettingsBtn');if(b)b.onclick=function(){go('settings')};return}
