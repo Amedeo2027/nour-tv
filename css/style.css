@@ -117,10 +117,10 @@ h2{margin:24px 0 12px}
 .settingsLayout{display:grid;grid-template-columns:1fr 440px;gap:34px;height:calc(100% - 130px)}
 .setList{overflow:auto;padding-right:10px}
 .setSection{font-size:20px;font-weight:800;letter-spacing:1.5px;color:#e2e8f0;margin:26px 4px 12px}
-.setRow{display:flex;justify-content:space-between;gap:30px;padding:19px 24px;margin:9px 0;border-radius:14px;background:linear-gradient(90deg,rgba(37,64,175,.62),rgba(30,41,120,.5));border:2px solid transparent;font-size:24px;cursor:pointer}
+.setRow{display:flex;justify-content:space-between;gap:30px;padding:15px 24px;margin:9px 0;border-radius:14px;background:linear-gradient(90deg,rgba(37,64,175,.62),rgba(30,41,120,.5));border:2px solid transparent;font-size:24px;cursor:pointer}
 .setRow b{color:#e0f2fe;font-weight:600;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .setRow.focus{border-color:#fff;background:linear-gradient(90deg,#2563eb,#7c3aed);transform:scale(1.012);box-shadow:0 14px 34px rgba(79,70,229,.45)}
-.diag{border:1px solid rgba(125,211,252,.35);border-radius:22px;padding:26px;background:rgba(8,15,40,.58);height:fit-content}
+.diag{border:1px solid rgba(125,211,252,.35);border-radius:22px;padding:20px 26px;background:rgba(8,15,40,.58);max-height:100%;overflow-y:auto}
 .diag h3{font-size:26px;margin:0 0 20px}
 .diagRow{display:flex;justify-content:space-between;gap:24px;padding:13px 0;border-bottom:1px solid rgba(255,255,255,.09);font-size:21px;color:#cbd5f5}
 .diagRow b{color:#fff;text-align:right}
@@ -166,3 +166,7 @@ body.avplayActive #video{display:none}
 /* Ahmed watermark (test) */
 #watermark{position:fixed;right:18px;bottom:18px;width:44px;height:44px;border-radius:50%;opacity:.85;z-index:8;pointer-events:none}
 body.playing #watermark{display:none}
+
+.diag.diagFocus{border:3px solid #fff;box-shadow:0 0 0 4px rgba(56,189,248,.45),0 24px 60px rgba(0,0,0,.5)}
+.diagHint{color:#7dd3fc;font-size:18px;margin:-8px 0 14px}
+.detailsPlot{overflow-y:auto;padding-right:8px}
