@@ -1,5 +1,5 @@
 'use strict';
-var APP_VERSION='1.13.25';
+var APP_VERSION='1.13.26';
 /* Nour TV - original IPTV player for Samsung Tizen and browsers. */
 var $=function(id){return document.getElementById(id)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -532,6 +532,75 @@ async function fetchViaFetch(url,timeoutMs){
   }catch(e){if(!/HTTP/.test(e.message))diagPush('Fetch',url,e.name==='AbortError'?'Timeout':'Network error');throw e}
   finally{clearTimeout(timer)}
 }
+/* نطاقات الوسيط الخاص البديلة: الأساسي والبديل بيوصلوا لنفس الريلاي ونفس
+   الحالة (المواضيع مشتركة)، فالتبديل بينهم ما بيغيّرش الموضوع ولا الكود.
+   بنجرّب آخر نطاق اشتغل الأول وبنحفظه، ولو الاتصال فشل شبكيًا (حجب/قطع/
+   مهلة) بنبدّل للبديل مرة واحدة ونفتكر اللي اشتغل. أي رد HTTP من الريلاي —
+   حتى خطأ مقصود زي 400/404/413/429 — معناه النطاق واصل، فما بنعيدش الطلب
+   على النطاق التاني؛ التبديل لفشل الاتصال بس. كل طلبات الريلاي (جلب قائمة
+   احتياطي، أجزاء النسخة الاحتياطية، poll، ورابط QR) بتعدي على النطاق
+   الشغال من هنا. ده ما بيغيّرش موافقة جلب القائمة عبر الوسيط (opt-in). */
+/* RELAY_HOSTS_START */
+var RELAY_HOSTS=['https://nourtv-relay.amedeo2072.workers.dev','https://nourtv-relay-alt.amedeo2072.workers.dev'];
+var relayHostSaved=load('relayHost','');
+var relayHostIndex=RELAY_HOSTS.indexOf(relayHostSaved);
+if(relayHostIndex<0)relayHostIndex=0;
+function relayBase(){return RELAY_HOSTS[relayHostIndex]}
+function relayHostOrder(){var order=[relayHostIndex];for(var i=0;i<RELAY_HOSTS.length;i++)if(i!==relayHostIndex)order.push(i);return order}
+function rememberRelayHost(index){
+  if(index<0||index>=RELAY_HOSTS.length)return;
+  if(relayHostIndex!==index||relayHostSaved!==RELAY_HOSTS[index]){
+    relayHostIndex=index;relayHostSaved=RELAY_HOSTS[index];save('relayHost',relayHostSaved);
+  }
+}
+function relayAttempt(index,path,options,timeoutMs,readText){
+  var controller=null;
+  try{if(typeof AbortController!=='undefined')controller=new AbortController()}catch(e){}
+  var opts={},key;
+  for(key in options)if(Object.prototype.hasOwnProperty.call(options,key))opts[key]=options[key];
+  if(controller)opts.signal=controller.signal;
+  var work=(async function(){
+    var r=await fetch(RELAY_HOSTS[index]+path,opts);
+    if(readText){var text=await r.text();return{status:r.status,ok:r.ok,text:text}}
+    return r;
+  })();
+  if(!timeoutMs)return work;
+  var timer=0;
+  var timeout=new Promise(function(resolve,reject){
+    timer=setTimeout(function(){
+      if(controller){try{controller.abort()}catch(e){}}
+      var err=new Error('Timeout');err.name='AbortError';reject(err);
+    },timeoutMs);
+  });
+  return Promise.race([work,timeout]).then(function(v){clearTimeout(timer);return v},function(e){clearTimeout(timer);throw e});
+}
+async function relayRequest(path,options,timeoutMs,readText){
+  var order=relayHostOrder(),lastErr=null;
+  for(var i=0;i<order.length;i++){
+    try{
+      var result=await relayAttempt(order[i],path,options||{},timeoutMs,readText);
+      rememberRelayHost(order[i]);
+      return result;
+    }catch(e){lastErr=e}
+  }
+  throw lastErr||new Error('Relay connection failed');
+}
+function relayFetch(path,options,timeoutMs){return relayRequest(path,options,timeoutMs,false)}
+function relayFetchText(path,options,timeoutMs){return relayRequest(path,options,timeoutMs,true)}
+/* فحص قصير قبل رسم QR عشان الباركود ما يطلعش على نطاق محجوب: بنجرّب آخر
+   نطاق اشتغل الأول، ولو ما ردش بـ ok بنبدّل للبديل ونحفظ اللي اشتغل. لو
+   الاتنين فشلوا بنسيب آخر نطاق معروف زي ما هو والواجهة تكمل عادي. */
+async function ensureRelayHost(){
+  var order=relayHostOrder();
+  for(var i=0;i<order.length;i++){
+    try{
+      var r=await relayAttempt(order[i],'/health',{},3500,false);
+      if(r&&r.ok){rememberRelayHost(order[i]);return true}
+    }catch(e){}
+  }
+  return false;
+}
+/* RELAY_HOSTS_END */
 /* الجلب عبر الوسيط الخاص اختياري تمامًا: الافتراضي مقفول، وأول مرة نحتاجه
    بنسأل بحوار عربي واضح لأن رابط السيرفر ببيانات الدخول بيعدي على وسيطنا.
    الاختيار بيتحفظ ويتغير من الإعدادات «السماح بالجلب عبر الوسيط الخاص». */
@@ -571,16 +640,14 @@ async function fetchViaRelay(url,timeoutMs){
      explicit user consent: our private relay fetches the playlist URL
      server-side, so credentials inside that URL pass through our relay. */
   if(!relayAllowed())throw relayOffError();
-  var controller=window.AbortController?new AbortController():null;
-  var timer=controller?setTimeout(function(){controller.abort()},Math.min(timeoutMs||30000,90000)):0;
   try{
-    var r=await fetch('https://nourtv-relay.amedeo2072.workers.dev/fetch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:url}),signal:controller?controller.signal:undefined});
-    var text=await r.text();
-    diagPush('Relay',url,'HTTP '+r.status+' '+text.length+'B');
-    if(!r.ok)throw new Error('Relay HTTP '+r.status+' '+text.slice(0,80));
-    return text;
+    /* نفس مهلة المحاولة الحالية من غير تقصير (قوائم كبيرة بتاخد وقتها)؛
+       لو الاتصال فشل شبكيًا على نطاق، relayFetchText بيجرّب البديل مرة. */
+    var r=await relayFetchText('/fetch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:url})},Math.min(timeoutMs||30000,90000));
+    diagPush('Relay',url,'HTTP '+r.status+' '+r.text.length+'B');
+    if(!r.ok)throw new Error('Relay HTTP '+r.status+' '+r.text.slice(0,80));
+    return r.text;
   }catch(e){if(!/Relay HTTP/.test(e.message))diagPush('Relay',url,e.name==='AbortError'?'Timeout':'Network error');throw e}
-  finally{clearTimeout(timer)}
 }
 function looksLikeHtmlError(url,text){
   return /(player_api|get|xmltv)\.php/i.test(url)&&/^\s*</.test(String(text||''));
@@ -811,7 +878,7 @@ function programmes(c){
 function nowNext(c){var now=Date.now(),list=programmes(c),cur=null,next=null;for(var i=0;i<list.length;i++){if(list[i].start<=now&&list[i].stop>now)cur=list[i];else if(list[i].start>now){next=list[i];break}}return{now:cur,next:next}}
 function fmt(t){return new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}
 
-var detailLoaded=false,navIndex=0,focusZone='sidebar',searchResults=[],searchQuery='',qrTopic='',qrCode='',qrTimer=0,qrDeadline=0,qrMode='server',qrParts={},qrPartTotal=0,qrReceived=[],qrSeen={},currentPlaying=null,lastFailure='',lastStreamInfo='',speedResult=(load('speedResult',{})||{}).text||'',speedResultAt=(load('speedResult',{})||{}).at||0,expiryAlertedFor='',lastPlaybackSeconds=0,lastPlaybackDuration=0,lastPositionSave=0,vodIndex=null,vodIndexPromise=null,detailItem=null,detailData=null,detailReturnScreen='movies',livePausedAt=0,livePausedChannel=null,homeSport=[],homeLive=[];
+var detailLoaded=false,navIndex=0,focusZone='sidebar',searchResults=[],searchQuery='',qrTopic='',qrCode='',qrTimer=0,qrDeadline=0,qrMode='server',qrRelayReady=true,qrShownHost='',qrSession=0,qrPollBusy=false,qrParts={},qrPartTotal=0,qrReceived=[],qrSeen={},currentPlaying=null,lastFailure='',lastStreamInfo='',speedResult=(load('speedResult',{})||{}).text||'',speedResultAt=(load('speedResult',{})||{}).at||0,expiryAlertedFor='',lastPlaybackSeconds=0,lastPlaybackDuration=0,lastPositionSave=0,vodIndex=null,vodIndexPromise=null,detailItem=null,detailData=null,detailReturnScreen='movies',livePausedAt=0,livePausedChannel=null,homeSport=[],homeLive=[];
 var nav=[['home','الرئيسية','■'],['live','البث المباشر','▶'],['sport','رياضة','●'],['movies','أفلام','▣'],['series','مسلسلات','▤'],['guide','دليل البرامج','▦'],['favorites','المفضلة','♥'],['recordings','التسجيلات','●'],['settings','الإعدادات','✳']];
 function renderNav(){
   document.body.setAttribute('data-focus',focusZone);
@@ -869,8 +936,17 @@ function render(){
   }
   renderNav();var m=$('main');
   if(screen==='qr'){
-    var pairCode=qrCode;var pairShown=pairCode.replace(/(.{4})(.{4})(.{4})/,'$1-$2-$3');var qrUrl='https://nourtv-relay.amedeo2072.workers.dev/form?code='+encodeURIComponent(pairShown)+(qrMode==='server'?'':'&mode='+qrMode);
+    var pairCode=qrCode;var pairShown=pairCode.replace(/(.{4})(.{4})(.{4})/,'$1-$2-$3');
     var qrTitle=qrMode==='backup'?'نسخة احتياطية على الهاتف':qrMode==='restore'?'استعادة نسخة احتياطية':'إضافة سيرفر من الهاتف';
+    if(!qrRelayReady){
+      /* لسه بنتأكد من النطاق الشغال بـ /health؛ ما نرسمش QR قبلها عشان
+         ما يطلعش على نطاق محجوب. الواجهة شغالة والرجوع متاح عادي. */
+      m.innerHTML='<div class="qrLayout"><div class="qrCard"><div id="qrCanvasBox"></div></div>'+
+      '<div class="qrText"><h1>'+qrTitle+'</h1><p class="small" id="qrStatus">جاري التأكد من الاتصال...</p></div></div>';
+      return;
+    }
+    var qrUrl=relayBase()+'/form?code='+encodeURIComponent(pairShown)+(qrMode==='server'?'':'&mode='+qrMode);
+    qrShownHost=relayBase();
     var qrBody=qrMode==='backup'?'<ol><li>امسح الكود بكاميرا الهاتف</li><li>نزّل ملف النسخة الاحتياطية واحفظه في مكان خاص</li></ol><p>النسخة فيها بيانات السيرفرات، ما تشاركش الكود أو الملف مع حد.</p>':
       qrMode==='restore'?'<ol><li>امسح الكود بكاميرا الهاتف</li><li>اختار ملف النسخة الاحتياطية أو الصق نصها</li><li>دوس إرسال الاستعادة إلى التلفزيون</li></ol>':
       '<ol><li>امسح الكود بكاميرا الهاتف</li><li>املأ خانات السيرفر واسم المستخدم وكلمة المرور</li></ol><p>أو الصق رابط M3U كامل في خانة السيرفر وسيب الباقي فاضي.</p><p>وبعدين دوس «إرسال إلى التلفزيون»، والتلفزيون هيضيف السيرفر لوحده.</p>';
@@ -951,7 +1027,7 @@ function render(){
 }
 
 function randomTopic(){var chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',out='';var buf=new Uint32Array(12);if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(buf);else for(var k=0;k<12;k++)buf[k]=Math.floor(Math.random()*4294967296);for(var i=0;i<12;i++)out+=chars[buf[i]%chars.length];return 'nourtv-'+out}
-function stopQr(){if(qrTimer){clearInterval(qrTimer);qrTimer=0}}
+function stopQr(){qrSession++;if(qrTimer){clearInterval(qrTimer);qrTimer=0}}
 function collectBackup(){
   var perProfile={};
   profiles.forEach(function(pr){
@@ -1018,33 +1094,60 @@ function applyBackup(data){
   return true;
 }
 function openQr(mode){
+  stopQr();
   qrMode=(mode==='backup'||mode==='restore')?mode:'server';
-  qrCode=randomTopic().replace('nourtv-','');qrTopic='nourtv-'+bytesToHex(sha256Bytes('nourtv-topic:'+qrCode)).slice(0,24);qrDeadline=Date.now()+5*60*1000;screen='qr';focusZone='main';focusIndex=0;render();
+  qrCode=randomTopic().replace('nourtv-','');qrTopic='nourtv-'+bytesToHex(sha256Bytes('nourtv-topic:'+qrCode)).slice(0,24);qrDeadline=Date.now()+5*60*1000;screen='qr';focusZone='main';focusIndex=0;
   qrParts={};qrPartTotal=0;qrReceived=[];qrSeen={};
+  qrRelayReady=false;qrShownHost='';qrPollBusy=false;
+  var session=++qrSession;
+  render();
+  /* قبل رسم QR نتأكد من النطاق الشغال بفحص /health بمهلة قصيرة، وبعدين
+     نرسم الباركود على النطاق اللي رد ونبدأ النسخة الاحتياطية والـpoll.
+     لو المستخدم رجع أثناء الفحص، الجلسة بتتلغي وما بيحصلش حاجة. */
+  ensureRelayHost().then(function(){
+    if(session!==qrSession||screen!=='qr')return;
+    qrRelayReady=true;render();
+    startQrBackup(session);
+    startQrPoll(session);
+  });
+}
+function startQrBackup(session){
+  var topic=qrTopic,code=qrCode;
   if(qrMode==='backup'){
     (async function(){
       try{
-        var body=qrEncrypt(JSON.stringify(collectBackup()),qrCode),parts=[];
+        var body=qrEncrypt(JSON.stringify(collectBackup()),code),parts=[];
         for(var i=0;i<body.length;i+=1800)parts.push(body.slice(i,i+1800));
         for(var j=0;j<parts.length;j++){
-          var r=await fetch('https://nourtv-relay.amedeo2072.workers.dev/'+qrTopic,{method:'POST',body:'NOURTV_BACKUP_PART:'+(j+1)+'/'+parts.length+':'+parts[j]});
+          if(session!==qrSession)return;
+          var r=await relayFetch('/'+topic,{method:'POST',body:'NOURTV_BACKUP_PART:'+(j+1)+'/'+parts.length+':'+parts[j]},15000);
           if(!r.ok)throw new Error('send failed');
         }
-        var st=$('qrStatus');if(st)st.textContent='امسح الكود ونزّل النسخة على الهاتف';
-      }catch(e){var st2=$('qrStatus');if(st2)st2.textContent='تعذر تجهيز النسخة، ارجع وجرّب تاني'}
+        var st=$('qrStatus');if(st&&session===qrSession&&screen==='qr')st.textContent='امسح الكود ونزّل النسخة على الهاتف';
+      }catch(e){var st2=$('qrStatus');if(st2&&session===qrSession&&screen==='qr')st2.textContent='تعذر تجهيز النسخة، ارجع وجرّب تاني'}
     })();
   }
+}
+function startQrPoll(session){
   var started=Math.floor(Date.now()/1000)-5;
-  stopQr();
+  var topic=qrTopic;
   qrTimer=setInterval(async function(){
-    if(screen!=='qr'){stopQr();return}
+    if(session!==qrSession||screen!=='qr')return;
     var left=Math.max(0,Math.round((qrDeadline-Date.now())/1000));
     var st=$('qrStatus');if(st&&qrMode!=='backup')st.textContent=(qrReceived.length?'✅ وصل '+qrReceived[qrReceived.length-1].name+' — في انتظار سيرفر آخر من نفس الصفحة... (':'في انتظار الهاتف... (')+Math.floor(left/60)+':'+('0'+(left%60)).slice(-2)+')';
     if(left<=0){if(qrReceived.length){qrFinish()}else{stopQr();toast('الكود انتهى، افتحه تاني');go('settings')}return}
+    if(qrPollBusy)return;
+    qrPollBusy=true;
+    var shownHost=qrShownHost;
     try{
-      var r=await fetch('https://nourtv-relay.amedeo2072.workers.dev/'+qrTopic+'/json?poll=1&since='+started);
+      /* لو النطاق المعروض في QR اتحجب أثناء الحوار، relayFetchText بيبدّل
+         للبديل لوحده؛ الحالة مشتركة فالموضوع نفسه، وبنحدّث QR بالنطاق
+         الجديد عشان اللي يمسح بعد كده يوصل. */
+      var r=await relayFetchText('/'+topic+'/json?poll=1&since='+started,{},10000);
+      if(session!==qrSession||screen!=='qr')return;
+      if(shownHost&&relayBase()!==shownHost)render();
       if(!r.ok)return;
-      var text=await r.text(),lines=text.split(/\n/);
+      var text=r.text,lines=text.split(/\n/);
       for(var i=0;i<lines.length;i++){
         if(!lines[i].trim())continue;
         var msg=JSON.parse(lines[i]);
@@ -1064,7 +1167,11 @@ function openQr(mode){
           }else if(qrMode==='server'){var dec3=qrDecrypt(msg.message,qrCode);var addedName=dec3?applyQrServer(dec3,true):false;if(addedName){var rec={name:addedName,state:'جاري اختبار السيرفر...'};qrReceived.push(rec);qrDeadline=Date.now()+5*60*1000;focusIndex=0;render();testQrServer(rec)}}
         }
       }
-    }catch(e){}
+    }catch(e){
+      if(session===qrSession&&screen==='qr'&&shownHost&&relayBase()!==shownHost)render();
+    }finally{
+      if(session===qrSession||screen!=='qr')qrPollBusy=false;
+    }
   },3000);
 }
 function applyQrServer(text,stay){
